@@ -1,0 +1,367 @@
+{
+  "date": "2026-11-14",
+  "quantization": "Q8_0",
+  "thinking": false,
+  "output_tokens": 4096,
+  "seed": 144,
+  "plan": {
+    "cases": [
+      "01_original_old",
+      "02_local_old",
+      "03_original_current",
+      "04_local_current"
+    ],
+    "quant": "Q8_0",
+    "thinking": false,
+    "output_tokens": 4096,
+    "seed": 144,
+    "stage1": "01 vs 02 layout only",
+    "stage2": "01 vs 03 and 02 vs 04 brevity instruction only",
+    "layout": "move complete file evidence from shared.files to group.files; shared.files empty; history unchanged",
+    "new_instruction": "Write a concrete, self-contained summary within 48 characters.\nPrioritize the affected behavior and what changed.\nOmit nonessential identifiers and details while preserving the meaning.\nChoose wording that fits completely; do not end with an unfinished identifier or phrase.",
+    "scoring": "same schema, validator and group binding checks; no expanded specificity rubric",
+    "layout_routing_instruction": "File references resolve to the shared evidence. -> File references resolve to the evidence included directly in each group."
+  },
+  "native_request_difference_keys": [
+    "prompt"
+  ],
+  "expanded_specificity_rubric_applied": false,
+  "conditions": [
+    {
+      "case": "01_original_old",
+      "output": {
+        "G001": {
+          "scope": "README.md",
+          "summary": "README.md に品質チェックと失敗時の確認セクションを追加し、pyproject.toml"
+        },
+        "G002": {
+          "scope": "deadlinewidget/m",
+          "summary": "mail/store_reader/normalization.py の normalize 関"
+        },
+        "G003": {
+          "scope": "tests/unit/app/",
+          "summary": "test_widget_view.py に due_date_tooltip 計算を追加し、正規"
+        }
+      },
+      "summary_lengths": {
+        "G001": 48,
+        "G002": 48,
+        "G003": 48
+      },
+      "scope_lengths": {
+        "G001": 9,
+        "G002": 16,
+        "G003": 15
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 3638,
+        "prompt_ms": 4188.568,
+        "prompt_per_token_ms": 1.1513380978559649,
+        "prompt_per_second": 868.5545990897127,
+        "predicted_n": 135,
+        "predicted_ms": 3147.503,
+        "predicted_per_token_ms": 23.488828358208956,
+        "predicted_per_second": 42.57343043040785
+      },
+      "stop_type": "eos",
+      "truncated": false,
+      "schema": true,
+      "validator_accepted": true,
+      "violations": [],
+      "phase_wall_seconds": 7.568127625,
+      "prompt": {
+        "generation_calls": 0,
+        "input_tokens": 3638,
+        "output_tokens": 4096,
+        "prompt_sha256": "9ed26c4b73da6cddbddc821d682b33d12e6ce2c6db29068dcac77e18b2099a0b",
+        "thinking_on": false,
+        "token_ids_sha256": "f5981dad8a1a0cebf4e6e92847ef99e76906978f17fc00e70dfd573ae7171e9f"
+      },
+      "thermal_samples": 5,
+      "thermal_states": [
+        "nominal"
+      ],
+      "low_power_mode_any": false,
+      "input_plus_decode_seconds": 7.336071,
+      "group_binding_correct": 1,
+      "group_binding_total": 3,
+      "unfinished_summaries": [
+        "G001",
+        "G002",
+        "G003"
+      ],
+      "process_observation": {
+        "PID": 0,
+        "Directory": "",
+        "ModelLoads": 1,
+        "MetalDevice": true,
+        "OffloadedLayers": 25,
+        "TotalLayers": 25,
+        "ConstraintFailure": ""
+      },
+      "process_reaped": true,
+      "socket_removed": true
+    },
+    {
+      "case": "02_local_old",
+      "output": {
+        "G001": {
+          "scope": "README.md",
+          "summary": "README.md に品質チェックと失敗時の確認セクションを追加し、コマンド表の説明も更新。"
+        },
+        "G002": {
+          "scope": "deadlinewidget/m",
+          "summary": "due_date_tooltip を導入し、delta_days で「あとX日」「本日期限」「X"
+        },
+        "G003": {
+          "scope": "deadlinewidget/m",
+          "summary": "mail/store_reader/normalization.py の正規化パターン <> →"
+        }
+      },
+      "summary_lengths": {
+        "G001": 46,
+        "G002": 48,
+        "G003": 48
+      },
+      "scope_lengths": {
+        "G001": 9,
+        "G002": 16,
+        "G003": 16
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 3614,
+        "prompt_ms": 4235.877,
+        "prompt_per_token_ms": 1.1720744327614832,
+        "prompt_per_second": 853.188135538402,
+        "predicted_n": 151,
+        "predicted_ms": 3516.662,
+        "predicted_per_token_ms": 23.444413333333333,
+        "predicted_per_second": 42.654085038596264
+      },
+      "stop_type": "eos",
+      "truncated": false,
+      "schema": true,
+      "validator_accepted": true,
+      "violations": [],
+      "phase_wall_seconds": 7.999513959,
+      "prompt": {
+        "generation_calls": 0,
+        "input_tokens": 3614,
+        "output_tokens": 4096,
+        "prompt_sha256": "c14889aae4ebc652c81d8515102c4f9516b686009369e606a9f6ce292689571e",
+        "thinking_on": false,
+        "token_ids_sha256": "867255824916013da421df2f0316780df3f57868e03b24cb9d378abd8fa29bc6"
+      },
+      "thermal_samples": 4,
+      "thermal_states": [
+        "nominal"
+      ],
+      "low_power_mode_any": false,
+      "input_plus_decode_seconds": 7.7525390000000005,
+      "group_binding_correct": 3,
+      "group_binding_total": 3,
+      "unfinished_summaries": [
+        "G002",
+        "G003"
+      ],
+      "process_observation": {
+        "PID": 0,
+        "Directory": "",
+        "ModelLoads": 1,
+        "MetalDevice": true,
+        "OffloadedLayers": 25,
+        "TotalLayers": 25,
+        "ConstraintFailure": ""
+      },
+      "process_reaped": true,
+      "socket_removed": true
+    },
+    {
+      "case": "03_original_current",
+      "output": {
+        "G001": {
+          "scope": "README.md",
+          "summary": "品質チェックと失敗時の確認セクションを追加し、pyproject.toml コマンド定義との一致"
+        },
+        "G002": {
+          "scope": "deadlinewidget/m",
+          "summary": "normalize_message_id の空括弧対応修正（<>, '  <>  ', '< >"
+        },
+        "G003": {
+          "scope": "deadlinewidget/和",
+          "summary": "due_date_tooltip ツールチップ追加と due_date_tooltip 変数の定"
+        }
+      },
+      "summary_lengths": {
+        "G001": 48,
+        "G002": 48,
+        "G003": 48
+      },
+      "scope_lengths": {
+        "G001": 9,
+        "G002": 16,
+        "G003": 16
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 3672,
+        "prompt_ms": 4221.554,
+        "prompt_per_token_ms": 1.1496606753812637,
+        "prompt_per_second": 869.8218712824709,
+        "predicted_n": 343,
+        "predicted_ms": 7903.97,
+        "predicted_per_token_ms": 23.111023391812868,
+        "predicted_per_second": 43.269395000234056
+      },
+      "stop_type": "eos",
+      "truncated": false,
+      "schema": true,
+      "validator_accepted": true,
+      "violations": [],
+      "phase_wall_seconds": 12.345090125,
+      "prompt": {
+        "generation_calls": 0,
+        "input_tokens": 3672,
+        "output_tokens": 4096,
+        "prompt_sha256": "8505a97af3617d11991222ccbb8bc6a086fb55170d8e233eb692d4b90357819e",
+        "thinking_on": false,
+        "token_ids_sha256": "6d53df58490b9f0bba98482e53d770268d87d28c32082b08ad554ab2bd0e2721"
+      },
+      "thermal_samples": 6,
+      "thermal_states": [
+        "nominal"
+      ],
+      "low_power_mode_any": false,
+      "input_plus_decode_seconds": 12.125524,
+      "group_binding_correct": 1,
+      "group_binding_total": 3,
+      "unfinished_summaries": [
+        "G001",
+        "G002",
+        "G003"
+      ],
+      "process_observation": {
+        "PID": 0,
+        "Directory": "",
+        "ModelLoads": 1,
+        "MetalDevice": true,
+        "OffloadedLayers": 25,
+        "TotalLayers": 25,
+        "ConstraintFailure": ""
+      },
+      "process_reaped": true,
+      "socket_removed": true
+    },
+    {
+      "case": "04_local_current",
+      "output": {
+        "G001": {
+          "scope": "README.md",
+          "summary": "README に品質チェックと失敗時の確認セクションを追加し、コマンド表の説明も更新。個別テスト"
+        },
+        "G002": {
+          "scope": "deadlinewidget/m",
+          "summary": "due_date_tooltip を導入。delta_days で「あとN日」「本日期限」「N日"
+        },
+        "G003": {
+          "scope": "deadlinewidget/m",
+          "summary": "normalize_message_id の空の山括弧 <> を None に正規化。mail/"
+        }
+      },
+      "summary_lengths": {
+        "G001": 48,
+        "G002": 48,
+        "G003": 48
+      },
+      "scope_lengths": {
+        "G001": 9,
+        "G002": 16,
+        "G003": 16
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 3648,
+        "prompt_ms": 4215.434,
+        "prompt_per_token_ms": 1.155546600877193,
+        "prompt_per_second": 865.3913215104304,
+        "predicted_n": 149,
+        "predicted_ms": 3507.434,
+        "predicted_per_token_ms": 23.698878378378378,
+        "predicted_per_second": 42.19608979099821
+      },
+      "stop_type": "eos",
+      "truncated": false,
+      "schema": true,
+      "validator_accepted": true,
+      "violations": [],
+      "phase_wall_seconds": 7.9726005,
+      "prompt": {
+        "generation_calls": 0,
+        "input_tokens": 3648,
+        "output_tokens": 4096,
+        "prompt_sha256": "7f9349e52c1118ad269f989e3e6bf55d4fe511e29c2c8969acaa332742494fa7",
+        "thinking_on": false,
+        "token_ids_sha256": "9d01c7b089faa3caec91290f8b9c9c33d37aa438ddbd387c6e352200243cf0a1"
+      },
+      "thermal_samples": 4,
+      "thermal_states": [
+        "nominal"
+      ],
+      "low_power_mode_any": false,
+      "input_plus_decode_seconds": 7.722868,
+      "group_binding_correct": 3,
+      "group_binding_total": 3,
+      "unfinished_summaries": [
+        "G001",
+        "G002",
+        "G003"
+      ],
+      "process_observation": {
+        "PID": 0,
+        "Directory": "",
+        "ModelLoads": 1,
+        "MetalDevice": true,
+        "OffloadedLayers": 25,
+        "TotalLayers": 25,
+        "ConstraintFailure": ""
+      },
+      "process_reaped": true,
+      "socket_removed": true
+    }
+  ],
+  "model_repository": "LiquidAI/LFM3-1.7B-GGUF",
+  "model_revision": "cd0c74c575b5c416f3011b5b4c298077f26ca8c2",
+  "model_sha256": "8f6b24182258205e9e01e21f1f24a1f208c1e8115578825d202ce39976af20b6",
+  "server_sha256": "802dcd0dcfc51afd442568bb3702e8a1f1cdf8038d410189daf94b6ca1cd9f4e",
+  "sampling": {
+    "temperature": 0.1,
+    "top_k": 50,
+    "repeat_penalty": 1.1,
+    "top_p": 0.95,
+    "min_p": 0.05,
+    "repeat_last_n": 64,
+    "typical_p": 1.0,
+    "presence_penalty": 0.0,
+    "frequency_penalty": 0.0,
+    "dry_multiplier": 0.0,
+    "xtc_probability": 0.0,
+    "top_n_sigma": -1.0,
+    "mirostat": 0,
+    "seed": 144,
+    "samplers": [
+      "penalties",
+      "dry",
+      "top_n_sigma",
+      "top_k",
+      "typ_p",
+      "top_p",
+      "min_p",
+      "xtc",
+      "temperature"
+    ]
+  },
+  "original_request_sha256": "3d0ac9576405a2972af0f640ce8f3613ff3745631b866b817322284e49709cc8",
+  "go_test": "passed ./internal/llamacpp with overlay, 12.394s"
+}
