@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -77,7 +78,7 @@ func TestCacheIdentityGoldenAndRegistrationValidation(t *testing.T) {
 			t.Fatalf("identity unchanged: %v", err)
 		}
 	}
-	for _, path := range []string{"", "../model.gguf", "/model.gguf", "sub/../model.gguf", "sub//model.gguf", ".locks/model.gguf", "commiter-model.json", "model\x00.gguf", "a\\model.gguf"} {
+	for _, path := range []string{"", "../model.gguf", "/model.gguf", "sub/../model.gguf", "sub//model.gguf", ".locks/model.gguf", "commiter-model.json", "commiter-verification.json", "model\x00.gguf", "a\\model.gguf"} {
 		invalid := testSpec()
 		invalid.Files[0].Path = path
 		if err := Validate(invalid); err == nil {
@@ -382,6 +383,167 @@ func TestKilledSetupRecoversAtEachCommitBoundary(t *testing.T) {
 			}
 			requireReady(t, s)
 		})
+	}
+}
+
+func countDigests(s *Store) *int {
+	calls := 0
+	s.operations = &storeOperations{hashReader: func(ctx context.Context, reader io.Reader) (int64, string, error) {
+		calls++
+		return digestContext(ctx, reader)
+	}}
+	return &calls
+}
+
+func TestOpenReusesVerificationRecordAndRevalidatesChangedBytes(t *testing.T) {
+	s := testStore(t)
+	install(t, s)
+	key, _ := CacheKey(testSpec())
+	directory := filepath.Join(s.Root, key)
+	modelPath := filepath.Join(directory, "model.gguf")
+	recordInfo, err := os.Lstat(filepath.Join(directory, verificationName))
+	if err != nil || !recordInfo.Mode().IsRegular() || recordInfo.Mode().Perm() != 0o600 {
+		t.Fatalf("verification record: %v %v", recordInfo, err)
+	}
+	calls := countDigests(&s)
+	for i := 0; i < 2; i++ {
+		requireReady(t, s)
+	}
+	if *calls != 0 {
+		t.Fatalf("unchanged model hashed %d times", *calls)
+	}
+	original, err := os.ReadFile(modelPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(modelPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := append([]byte(nil), original...)
+	changed[0] ^= 1
+	if err := os.WriteFile(modelPath, changed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(modelPath, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Open(context.Background(), testSpec()); !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("changed same-size model accepted: %v", err)
+	}
+	if *calls != 1 {
+		t.Fatalf("changed model hashed %d times", *calls)
+	}
+	if err := s.Install(context.Background(), testSpec(), false, fetchTestModel); !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("install trusted stale record: %v", err)
+	}
+	if *calls != 2 {
+		t.Fatalf("install did not perform full verification: %d", *calls)
+	}
+	if err := s.Install(context.Background(), testSpec(), true, fetchTestModel); err != nil {
+		t.Fatal(err)
+	}
+	*calls = 0
+	requireReady(t, s)
+	if *calls != 0 {
+		t.Fatalf("repaired model was not reused: %d", *calls)
+	}
+}
+
+func TestMissingOrInvalidVerificationRecordFallsBackToDigest(t *testing.T) {
+	for name, mutate := range map[string]func(string){
+		"missing": func(path string) { _ = os.Remove(path) },
+		"malformed": func(path string) {
+			if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"wrong digest": func(path string) {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var record verificationRecord
+			if err := json.Unmarshal(data, &record); err != nil {
+				t.Fatal(err)
+			}
+			record.SHA256 = strings.Repeat("0", 64)
+			data, _ = json.Marshal(record)
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := testStore(t)
+			install(t, s)
+			key, _ := CacheKey(testSpec())
+			mutate(filepath.Join(s.Root, key, verificationName))
+			calls := countDigests(&s)
+			requireReady(t, s)
+			if *calls != 1 {
+				t.Fatalf("fallback hashed %d times", *calls)
+			}
+		})
+	}
+}
+
+func TestOpenRehashesReplacementAndStillChecksSafeTree(t *testing.T) {
+	s := testStore(t)
+	install(t, s)
+	key, _ := CacheKey(testSpec())
+	directory := filepath.Join(s.Root, key)
+	replacement := filepath.Join(t.TempDir(), "replacement.gguf")
+	if err := os.WriteFile(replacement, []byte(testModel), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, filepath.Join(directory, "model.gguf")); err != nil {
+		t.Fatal(err)
+	}
+	calls := countDigests(&s)
+	requireReady(t, s)
+	if *calls != 1 {
+		t.Fatalf("replaced model hashed %d times", *calls)
+	}
+	if err := os.Chmod(filepath.Join(directory, verificationName), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Open(context.Background(), testSpec()); !errors.Is(err, ErrUnsafe) {
+		t.Fatalf("unsafe record permissions accepted: %v", err)
+	}
+	if *calls != 1 {
+		t.Fatalf("unsafe tree was hashed: %d", *calls)
+	}
+}
+
+func TestInstallRefreshesVerificationRecordAndAlwaysFullVerifies(t *testing.T) {
+	s := testStore(t)
+	install(t, s)
+	key, _ := CacheKey(testSpec())
+	recordPath := filepath.Join(s.Root, key, verificationName)
+	if err := os.Remove(recordPath); err != nil {
+		t.Fatal(err)
+	}
+	calls := countDigests(&s)
+	if err := s.Install(context.Background(), testSpec(), false, fetchTestModel); err != nil {
+		t.Fatal(err)
+	}
+	if *calls != 1 {
+		t.Fatalf("install hashed %d times", *calls)
+	}
+	if _, err := os.Lstat(recordPath); err != nil {
+		t.Fatalf("record was not recreated: %v", err)
+	}
+	*calls = 0
+	requireReady(t, s)
+	if *calls != 0 {
+		t.Fatalf("recreated record was not reused: %d", *calls)
+	}
+	if err := s.Install(context.Background(), testSpec(), false, fetchTestModel); err != nil {
+		t.Fatal(err)
+	}
+	if *calls != 1 {
+		t.Fatalf("healthy install skipped full verification: %d", *calls)
 	}
 }
 

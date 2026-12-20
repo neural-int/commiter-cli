@@ -29,6 +29,7 @@ type Store struct {
 type storeOperations struct {
 	rename        func(string, string) error
 	syncDirectory func(string) error
+	hashReader    func(context.Context, io.Reader) (int64, string, error)
 }
 
 func (s Store) rename(from, to string) error {
@@ -106,7 +107,7 @@ func (s Store) Open(ctx context.Context, spec Spec) (*Lease, error) {
 		return nil, err
 	}
 	destination := filepath.Join(s.Root, key)
-	if err := s.verify(ctx, destination, key, spec); err != nil {
+	if _, err := s.verify(ctx, destination, key, spec, true); err != nil {
 		_ = release()
 		if errors.Is(err, ErrMissing) {
 			for _, name := range []string{".stage-", ".previous-"} {
@@ -160,52 +161,79 @@ func readContext(ctx context.Context, reader io.Reader, writer io.Writer) (int64
 	}
 }
 
-func (s Store) verify(ctx context.Context, directory, key string, spec Spec) error {
+func (s Store) verify(ctx context.Context, directory, key string, spec Spec, allowRecord bool) ([]fileIdentity, error) {
 	if err := secureDirectory(directory, false); err != nil {
-		return err
+		return nil, err
 	}
 	if err := inspectTree(directory); err != nil {
-		return err
+		return nil, err
 	}
 	mf, err := inspectRegular(filepath.Join(directory, metadataName))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	data, readErr := io.ReadAll(io.LimitReader(mf, 64<<10+1))
 	closeErr := mf.Close()
 	if readErr != nil || closeErr != nil || len(data) > 64<<10 {
-		return ErrCorrupt
+		return nil, ErrCorrupt
 	}
 	var found metadata
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&found); err != nil {
-		return ErrCorrupt
+		return nil, ErrCorrupt
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
-		return ErrCorrupt
+		return nil, ErrCorrupt
 	}
-	expected, _ := json.Marshal(metadata{Version: formatVersion, Runtime: "llamacpp", Key: key, Spec: normalized(spec)})
+	expected := normalized(spec)
+	want, _ := json.Marshal(metadata{Version: formatVersion, Runtime: "llamacpp", Key: key, Spec: expected})
 	actual, _ := json.Marshal(found)
-	if !bytes.Equal(expected, actual) {
-		return ErrCorrupt
+	if !bytes.Equal(want, actual) {
+		return nil, ErrCorrupt
 	}
-	for _, artifact := range spec.Files {
+	var record *verificationRecord
+	if allowRecord {
+		record = readVerification(directory)
+	}
+	identities := make([]fileIdentity, 0, len(expected.Files))
+	for _, artifact := range expected.Files {
 		f, err := inspectRegular(filepath.Join(directory, filepath.FromSlash(artifact.Path)))
 		if err != nil {
-			return err
+			return nil, err
 		}
-		h := sha256.New()
-		size, copyErr := readContext(ctx, io.LimitReader(f, artifact.Size+1), h)
+		info, statErr := f.Stat()
+		var before fileIdentity
+		identityOK := false
+		if statErr == nil {
+			before, identityOK = fileIdentityOf(info)
+		}
+		if identityOK && verificationMatches(record, key, artifact, before) {
+			if err := f.Close(); err != nil {
+				return nil, ErrCorrupt
+			}
+			identities = append(identities, before)
+			continue
+		}
+		size, digest, copyErr := s.digest(ctx, io.LimitReader(f, artifact.Size+1))
+		afterInfo, afterErr := f.Stat()
 		closeErr := f.Close()
 		if copyErr != nil {
-			return copyErr
+			return nil, copyErr
 		}
-		if closeErr != nil || size != artifact.Size || hex.EncodeToString(h.Sum(nil)) != normalized(spec).Files[0].SHA256 {
-			return ErrCorrupt
+		if closeErr != nil || size != artifact.Size || digest != artifact.SHA256 {
+			return nil, ErrCorrupt
 		}
+		if !identityOK || afterErr != nil {
+			return nil, errors.New("GGUF cache verification identity is unavailable")
+		}
+		after, ok := fileIdentityOf(afterInfo)
+		if !ok || before != after {
+			return nil, ErrCorrupt
+		}
+		identities = append(identities, after)
 	}
-	return nil
+	return identities, nil
 }
 
 // inspectTree never follows symlinks, including unexpected nested entries.
@@ -284,10 +312,13 @@ func (s Store) Install(ctx context.Context, spec Spec, update bool, fetch Fetch)
 			return ErrConflict
 		}
 	}
-	state := s.verify(ctx, destination, key, spec)
+	identities, state := s.verify(ctx, destination, key, spec, false)
 	_, previousErr := os.Lstat(previous)
 	hasPrevious := previousErr == nil
 	if state == nil {
+		if err := s.ensureVerification(destination, key, spec, identities); err != nil {
+			return err
+		}
 		if err := s.sync(s.Root); err != nil {
 			return err
 		}
@@ -312,8 +343,11 @@ func (s Store) Install(ctx context.Context, spec Spec, update bool, fetch Fetch)
 		if err := s.sync(s.Root); err != nil {
 			return err
 		}
-		state = s.verify(ctx, destination, key, spec)
+		identities, state = s.verify(ctx, destination, key, spec, false)
 		if state == nil {
+			if err := s.ensureVerification(destination, key, spec, identities); err != nil {
+				return err
+			}
 			if err := removeOwnedTree(stage); err != nil {
 				return err
 			}
@@ -375,7 +409,9 @@ func (s Store) Install(ctx context.Context, spec Spec, update bool, fetch Fetch)
 }
 
 func (s Store) writeStage(ctx context.Context, stage, key string, spec Spec, fetch Fetch) error {
-	for _, artifact := range spec.Files {
+	expected := normalized(spec)
+	identities := make([]fileIdentity, 0, len(expected.Files))
+	for _, artifact := range expected.Files {
 		parent := filepath.Dir(filepath.Join(stage, filepath.FromSlash(artifact.Path)))
 		// Stage is new and private. Create each registered path component without
 		// accepting symlinks or reusing another process's staging directory.
@@ -389,7 +425,7 @@ func (s Store) writeStage(ctx context.Context, stage, key string, spec Spec, fet
 				}
 			}
 		}
-		reader, err := fetch(ctx, normalized(spec), artifact)
+		reader, err := fetch(ctx, expected, artifact)
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -405,21 +441,31 @@ func (s Store) writeStage(ctx context.Context, stage, key string, spec Spec, fet
 		size, copyErr := readContext(ctx, io.LimitReader(reader, artifact.Size+1), io.MultiWriter(file, h))
 		readCloseErr := reader.Close()
 		syncErr := file.Sync()
+		var info os.FileInfo
+		var statErr error
+		if syncErr == nil {
+			info, statErr = file.Stat()
+		}
 		closeErr := file.Close()
 		if copyErr != nil {
 			return copyErr
 		}
-		if readCloseErr != nil || syncErr != nil || closeErr != nil {
+		if readCloseErr != nil || syncErr != nil || statErr != nil || closeErr != nil {
 			return errors.New("cannot persist GGUF staging file")
 		}
-		if size != artifact.Size || hex.EncodeToString(h.Sum(nil)) != normalized(spec).Files[0].SHA256 {
+		if size != artifact.Size || hex.EncodeToString(h.Sum(nil)) != artifact.SHA256 {
 			return ErrCorrupt
 		}
+		identity, ok := fileIdentityOf(info)
+		if !ok {
+			return errors.New("GGUF cache verification identity is unavailable")
+		}
+		identities = append(identities, identity)
 		if err := s.sync(parent); err != nil {
 			return err
 		}
 	}
-	data, _ := json.Marshal(metadata{Version: formatVersion, Runtime: "llamacpp", Key: key, Spec: normalized(spec)})
+	data, _ := json.Marshal(metadata{Version: formatVersion, Runtime: "llamacpp", Key: key, Spec: expected})
 	f, err := openNoFollow(filepath.Join(stage, metadataName), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return errors.New("cannot create GGUF metadata")
@@ -429,6 +475,12 @@ func (s Store) writeStage(ctx context.Context, stage, key string, spec Spec, fet
 	closeErr := f.Close()
 	if writeErr != nil || syncErr != nil || closeErr != nil {
 		return errors.New("cannot persist GGUF metadata")
+	}
+	if len(expected.Files) != 1 || len(identities) != 1 {
+		return ErrCorrupt
+	}
+	if err := writeVerificationFile(filepath.Join(stage, verificationName), key, expected.Files[0], identities[0], true); err != nil {
+		return err
 	}
 	// Sync every created directory from the leaves up, including intermediate
 	// artifact directories, before the atomic directory commit.
