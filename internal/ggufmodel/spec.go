@@ -65,7 +65,7 @@ func Validate(spec Spec) error {
 			return invalid
 		}
 		for _, part := range strings.Split(file.Path, "/") {
-			if part == "" || part == "." || part == ".." || part == metadataName || strings.HasPrefix(part, ".") {
+			if part == "" || part == "." || part == ".." || part == metadataName || part == verificationName || strings.HasPrefix(part, ".") {
 				return invalid
 			}
 		}

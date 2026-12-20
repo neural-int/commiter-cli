@@ -53,7 +53,7 @@ directly; only an explicit internal `TrialBackend` executes the native trial.
 | Cycle ownership | Named `llm.CycleBackend`, error-returning close; cleanup failure discards a plan and preserves a preceding generation error; required startup logs are awaited within the cycle deadline after HTTP readiness | Existing MLX/planner tests, delayed-log fake child and cleanup failure injection |
 | Selection | `runtime`, legacy `backend` alias, explicit model path, global/repo/CLI precedence, inherited-path invalidation, local/managed origin | Config and CLI contract tests |
 | CLI gate | Execution/setup refuse llamacpp; doctor lists bundle/model/Metal/UDS/LLGuidance/three-phase checks as unperformed | CLI and adapter refusal tests |
-| GGUF storage | Canonical cache identity, trusted size/content digest, stable shared/exclusive flock, cancellation, staged install, explicit repair, recovery | Synthetic artifacts, concurrent setup subprocesses, killed writers, rename/restore/sync failure injection |
+| GGUF storage | Canonical cache identity, trusted size/content digest, persisted verification record reuse on Open with full-digest fallback, stable shared/exclusive flock, cancellation, staged install, explicit repair, recovery | Synthetic artifacts, concurrent setup subprocesses, killed writers, record reuse/invalidation, rename/restore/sync failure injection |
 | UDS transport | Fixed operation paths, Unix-only dialing, no proxy or redirect, owner/mode/inode and OS peer-PID checks before transmission, 1 MiB request/4 MiB response/32 KiB header limits; request context bounds non-streaming response waits | Local test server and real native E2E on macOS; Linux support is for CI |
 | Input admission | Exact retained native tokens, 65,536 context/4,096 output reservation, whole-record history selection, at most five preparations, individual-record measurement when byte estimates exclude candidates, optional-history shrinking on local request byte overflow | Synthetic tokenizer callbacks, UDS trial-cycle regressions and earlier real native token counts |
 | Schema validation | Closed object/string vocabulary, required/allowed fields, enum, Unicode lengths, unknown-keyword/duplicate-key/trailing-data rejection | Synthetic invalid responses and real three-phase schema validation |
@@ -208,6 +208,19 @@ Setup restores an interrupted previous directory, discards uncommitted stage
 content, or adopts a verified destination according to the design's recovery
 table. Contradictory state and unexpected symlinks/file types are refused. Open
 never repairs models. Same-UID malicious modification is not fully isolated.
+
+Install writes a private `commiter-verification.json` into the verified stage,
+binding the cache key, artifact path, expected SHA-256 and the file's device,
+inode, size, mtime and ctime (macOS/Linux). Open still validates the directory
+tree, ownership, permissions, management metadata and record shape, then reuses
+the digest result only when the opened file's identity matches that record. A
+missing, malformed or mismatched record falls back to full SHA-256 verification.
+Setup/Install and repair always perform full digest verification and refresh the
+record; Open only reads it under the shared lock. An unchanged valid cache avoids
+rereading the entire GGUF on Open, while same-UID modification of both artifact
+and record, or storage corruption invisible to file metadata, is not isolated.
+Unmanaged local GGUF paths such as `TrialBackend` keep full verification on every
+cycle.
 
 ## Constraint guarantees
 
