@@ -4,7 +4,7 @@ GGUFの検証記録を永続化して再利用する実装を `internal/ggufmode
 
 HTTP残差をプロンプト処理中に隠す研究用ランタイムでは、再利用条件だけを比べた8回の別系列で、残差の中央値が0.7299秒から0.0184秒へ減り、リクエスト準備から完了までの中央値が13.5986秒から12.9438秒へ減った。起動から最終検証までの中央値は15.3006秒から15.3150秒で、初期化の変動に埋もれて短縮を確認できない。このランタイムは承認済みのfail-closedパッチの範囲外であり、採用していない。
 
-入力正規化候補13案を検証した結果、構造品質はseed・temperatureによらず安定で、11案が維持した。schema-compact（グルーピング崩壊）とfile-metadata-short-keys（type変化）は実質的な内容効果として全条件で再現した。要約スタイルは2つのアトラクタの帰属で、基準出力の詳細要約自体がサンプリングノイズの産物だったことがgreedy評価で確定した。greedy（temperature 0）は必須条件とし、seedを使用しない。`diff_range`削除（−154トークン、prefill差分中央値−0.2730秒）とblocks-short-keys（−226トークン）はgreedyでも詳細要約を決定論的に生成する。greedyの基準出力は元の詳細要約基準を満たさないため、品質判定は基準出力との一致ではなく参照事実の絶対的な有無で行う。計時基準のgreedyでの再計測は未実施である。研究候補であり、採用していない。
+入力正規化候補13案を検証した結果、構造品質はseed・temperatureによらず安定で、11案が維持した。schema-compact（グルーピング崩壊）とfile-metadata-short-keys（type変化）は実質的な内容効果として全条件で再現した。要約スタイルは2つのアトラクタの帰属で、基準出力の詳細要約自体がサンプリングノイズの産物だったことがgreedy評価で確定した。greedy（temperature 0）は必須条件とし、seedを使用しない。`diff_range`削除（−154トークン、prefill差分中央値−0.2730秒）とblocks-short-keys（−226トークン）はgreedyでも詳細要約を決定論的に生成する。greedyの基準出力は元の詳細要約基準を満たさないため、品質判定は基準出力との一致ではなく参照事実の絶対的な有無で行う。計時基準のgreedyでの再計測は未実施である。greedy条件での要約探索では、message2に汎用の要約指示を追加し、入力削減と組み合わせることで、3079トークン（基準比−830）で構造3/3・参照事実3/3を満たす条件が見つかった。単一fixtureの研究候補であり、採用していない。
 
 最終更新日 2026-12-21。作業ブランチ `codex/gguf-verification-v2`。初期の検証記録は [Issue #196](https://github.com/neural-int/commiter-cli/issues/196) にある（完了済み）。以後の検証結果と採用判断は本書に追記する。
 
@@ -62,6 +62,7 @@ Apple M3、RAM 16 GiB、同一系統のllama.cppとLLGuidanceを用いた固定�
 | 11（下記） | 要約ドリフトの分離実験。基準自体がseed 145・146で短い要約へ変化。情報同一・トークン数同一の無变化プローブ2種も短い形式へ変化。`diff_range`削除は3seedで同一の詳細要約 | 診断済み。要約ドリフトを根拠とする見送り判断は無効。品質評価方法の見直しが必要 |
 | 12（下記） | 候補13案をseed 145・146で再分類。11案は3seedで構造品質維持。schema-compact（グルーピング崩壊）とfile-metadata-short-keys（type変化）は全seedで再現 | 診断済み。構造品質の分類が確定 |
 | 13（下記） | greedy（temperature 0）評価。基準の詳細要約はサンプリングノイズの産物と確定。greedyの構造分類は3seed結果と全案一致。`diff_range`削除とblocks-short-keysはgreedyでも詳細要約を決定論的に生成 | 必須条件に採用。greedy基準出力は元の詳細基準を満たさず、品質判定は参照事実の絶対判定とする。計時基準の再計測は未実施 |
+| 14（下記） | greedy条件で要約探索。message2への指示追加`instr-summary-explicit`単独で参照事実3/3（+22トークン）。`diff-headers-stripped`や`hist-first-2-sentences`と組み合わせ、最良は`blocks-short-keys`＋`hist-first-2-sentences`＋`diff_range`削除で3079トークン（−830）、構造3/3・参照事実3/3。再実行で同一出力 | 研究候補。プロンプト指示の変更と単一fixtureが前提。計時は未実施 |
 
 ### 06 GGUF照合結果の再利用
 
@@ -369,6 +370,30 @@ greedyでの構造品質分類は、3seed結果と13案すべてで一致した�
 
 greedyを必須条件としたため、計時の基準も条件を合わせる必要がある。出力トークン数が143から136へ変わるためdecodeは約0.26秒短くなり、prefillは影響を受けない。計時基準の再計測は未実施である。品質判定は、Goldの分割・種別・破壊的変更の各3/3とvalidator受理、および参照事実（テスト追加、失敗時の確認、正規化修正）の絶対的な有無で行う。greedyの基準出力は後者を満たさないため、基準出力との一致は判定に使わない。
 
+### 14 greedy条件での要約探索
+
+13の結果、greedyで参照事実3/3を満たすのは`blocks-short-keys`と`blocks-drop-diff-range`の2案だけだった。条件を増やすため、入力正規化の組み合わせとmessage2への要約指示の追加をgreedyで探索した（各条件1回、temperature 0、seed不使用）。
+
+指示追加は、出力ルールの「Prefer the changed behavior.」の後に一文を足す2案を試した。`instr-summary-failures`は単独で分割が崩れ、5ファイルが1グループになった。`instr-summary-explicit`は単独でも構造3/3を維持し、F1の失敗時の確認、F2/F4とF3/F5のテスト追加、F3/F5の正規化修正を含む要約を出した（3931トークン、基準比+22）。
+
+入力候補の効果は加算ではなかった。`blocks-short-keys`と`blocks-drop-diff-range`は単独で詳細要約を出したが、組み合わせると短い要約に戻った。`blocks-drop-reasons`を足すと詳細寄りになり、`instr-summary-explicit`と組み合わせると参照事実3/3を維持した。
+
+| 条件 | トークン | 基準比 | 構造 | 参照事実 | 備考 |
+|---|---:|---:|---|---|---|
+| baseline | 3909 | ±0 | 3/3 | 0/3 | 短い要約 |
+| `instr-summary-explicit` | 3931 | +22 | 3/3 | 3/3 | 指示追加のみ |
+| `instr-summary-explicit`＋`diff-headers-stripped` | 3489 | −420 | 3/3 | 3/3 | |
+| `instr-summary-explicit`＋`hist-first-2-sentences` | 3405 | −504 | 3/3 | 3/3 | F3/F5は「正規表現」と表現 |
+| `instr-summary-explicit`＋`blocks-short-keys`＋`hist-first-2-sentences`＋`blocks-drop-diff-range` | 3079 | −830 | 3/3 | 3/3 | 最良。再実行で同一出力 |
+| `instr-summary-explicit`＋`blocks-short-keys`＋`hist-first-2-sentences`＋`blocks-drop-reasons` | 3116 | −793 | 3/3 | 3/3 | |
+| `instr-summary-explicit`＋`blocks-short-keys`＋`hist-first-2-sentences`＋`blocks-drop-diff-range`＋`blocks-drop-reasons` | 3016 | −893 | 崩壊 | — | 全5ファイル1グループ |
+| `instr-summary-explicit`＋`hist-first-2-sentences`＋`diff-headers-stripped` | 2963 | −946 | 崩壊 | — | F1/F2統合、F4分離 |
+| `instr-summary-explicit`＋`blocks-short-keys`＋`blocks-drop-diff-range`＋`hist-first-1-sentence` | 3006 | −903 | 3/3 | 2/3 | F1の失敗時確認なし |
+
+最良条件は3079トークン（−830、入力の21.2%削減）で、prefill換算で約1.6秒（1トークン約1.95 ms）の短縮見込みである。要約はF3/F5が「メールID正規表現の修正とテストの追加」となる。実際の変更は正規表現の修正なので事実誤りではないが、`Message-ID正規化`より具体性は低い。同一条件を再実行し、同一の出力を得た。
+
+この探索は、汎用の一文とはいえ出力指示の変更を含み、単一fixtureでの結果である。`hist-first-2-sentences`は履歴本文を先頭2文に制限するため、履歴の後半に重要情報があるfixtureでは品質が落ちる可能性がある。`diff-headers-stripped`はリネーム時の旧パスを書式行から失うため、statusなどのメタデータで補完する必要がある。採用判断には別fixtureでの検証と、greedy条件での計時計測が必要である。
+
 ## 採用条件
 
 - 品質。Goldの分割・種別・破壊的変更判定を維持し、最終validatorを通過する。推論はgreedy（temperature 0）で行う。要約は参照事実（変更方向、動作、対象）の有無を絶対基準で確認し、誤記、別グループの混入、意味の欠落がないことを確認する。
@@ -381,7 +406,7 @@ greedyを必須条件としたため、計時の基準も条件を合わせる�
 | 優先 | 課題 | 完了条件 | 状態 |
 |---|---|---|---|
 | 1 | GGUF照合結果の再利用を永続化 | 次回起動で安全に再利用できることを検証し、実用時のTATを計測 | 実装済み（PR #197、必須チェックの起動失敗により未マージ）。通常CLI未接続、実用TATは未計測 |
-| 2 | 入力処理・デコードの追加短縮 | 品質を維持し、制御比較の中央値16.58秒から目標11.85秒までの約4.7秒を実測で縮める。入力3909トークンの内訳は計測済み。正規化候補13案の構造品質は11案で維持（3seed＋greedyで一致）。schema-compactとfile-metadata-short-keysは実質的失敗。`diff_range`削除とblocks-short-keysはgreedyでも詳細要約を生成。次はgreedyでの計時基準の再計測、組み合わせ検証、別fixtureでの再検証 | 未達。研究候補は単一fixtureで未採用。研究用ランタイムは承認済みパッチの範囲外で、別レビューと別ビルドが必要。既存の見送り条件はそのまま再採用しない |
+| 2 | 入力処理・デコードの追加短縮 | 品質を維持し、制御比較の中央値16.58秒から目標11.85秒までの約4.7秒を実測で縮める。入力3909トークンの内訳は計測済み。正規化候補13案の構造品質は11案で維持（3seed＋greedyで一致）。schema-compactとfile-metadata-short-keysは実質的失敗。`diff_range`削除とblocks-short-keysはgreedyでも詳細要約を生成。14の探索ではmessage2の指示追加と入力削減の組み合わせで3079トークン（−830）、構造3/3・参照事実3/3の条件を確認。次は別fixtureでの再検証、greedyでの計時基準の再計測、組み合わせの相互作用確認 | 未達。研究候補は単一fixtureで未採用。研究用ランタイムは承認済みパッチの範囲外で、別レビューと別ビルドが必要。既存の見送り条件はそのまま再採用しない |
 | 3 | メモリ削減（ベストエフォート）と要約品質の向上 | 数値目標は保留。実測RSSを記録して悪化を許容せず、具体的な動作・変更方向をGoldまたは参照事実と照合する | 継続観測 |
 | 4 | 通常CLIでの統合と採用判定 | 実際のGit差分・履歴取得からメッセージ生成までのTATとRSSを計測。別fixtureでも品質を確認し、ランタイムの有効化要件を満たす | 未着手 |
 
