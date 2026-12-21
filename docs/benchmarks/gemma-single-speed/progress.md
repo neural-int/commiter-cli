@@ -4,7 +4,7 @@ GGUFの検証記録を永続化して再利用する実装を `internal/ggufmode
 
 HTTP残差をプロンプト処理中に隠す研究用ランタイムでは、再利用条件だけを比べた8回の別系列で、残差の中央値が0.7299秒から0.0184秒へ減り、リクエスト準備から完了までの中央値が13.5986秒から12.9438秒へ減った。起動から最終検証までの中央値は15.3006秒から15.3150秒で、初期化の変動に埋もれて短縮を確認できない。このランタイムは承認済みのfail-closedパッチの範囲外であり、採用していない。
 
-入力正規化候補13案を検証した結果、構造品質はseed・temperatureによらず安定で、11案が維持した。schema-compact（グルーピング崩壊）とfile-metadata-short-keys（type変化）は実質的な内容効果として全条件で再現した。要約スタイルは2つのアトラクタの帰属で、基準出力の詳細要約自体がサンプリングノイズの産物だったことがgreedy評価で確定した。`diff_range`削除（−154トークン、prefill差分中央値−0.2730秒）とblocks-short-keys（−226トークン）はgreedyでも詳細要約を決定論的に生成する。研究候補であり、採用していない。
+入力正規化候補13案を検証した結果、構造品質はseed・temperatureによらず安定で、11案が維持した。schema-compact（グルーピング崩壊）とfile-metadata-short-keys（type変化）は実質的な内容効果として全条件で再現した。要約スタイルは2つのアトラクタの帰属で、基準出力の詳細要約自体がサンプリングノイズの産物だったことがgreedy評価で確定した。`diff_range`削除（−154トークン、prefill差分中央値−0.2730秒）とblocks-short-keys（−226トークン）はgreedyでも詳細要約を決定論的に生成する。ただしgreedyの基準出力は元の詳細要約基準を満たさず、品質判定は基準出力との一致ではなく参照事実の絶対判定に置き換える必要がある。研究候補であり、採用していない。
 
 最終更新日 2026-12-21。作業ブランチ `codex/gguf-verification-v2`。初期の検証記録は [Issue #196](https://github.com/neural-int/commiter-cli/issues/196) にある（完了済み）。以後の検証結果と採用判断は本書に追記する。
 
@@ -61,7 +61,7 @@ Apple M3、RAM 16 GiB、同一系統のllama.cppとLLGuidanceを用いた固定�
 | 10（下記） | raw_diffの書式行（20行）を計測。442トークンでraw_diffの25.4%、全体の11.3%。除去候補は要約品質未達 | 計測済み。表示層の変更に相当し、別fixtureとリネーム対応の検討が必要 |
 | 11（下記） | 要約ドリフトの分離実験。基準自体がseed 145・146で短い要約へ変化。情報同一・トークン数同一の無变化プローブ2種も短い形式へ変化。`diff_range`削除は3seedで同一の詳細要約 | 診断済み。要約ドリフトを根拠とする見送り判断は無効。品質評価方法の見直しが必要 |
 | 12（下記） | 候補13案をseed 145・146で再分類。11案は3seedで構造品質維持。schema-compact（グルーピング崩壊）とfile-metadata-short-keys（type変化）は全seedで再現 | 診断済み。構造品質の分類が確定 |
-| 13（下記） | greedy（temperature 0）評価。基準の詳細要約はサンプリングノイズの産物と確定。greedyの構造分類は3seed結果と全案一致。`diff_range`削除とblocks-short-keysはgreedyでも詳細要約を決定論的に生成 | 診断済み。評価条件の変更候補。計時基準の再計測は未実施 |
+| 13（下記） | greedy（temperature 0）評価。基準の詳細要約はサンプリングノイズの産物と確定。greedyの構造分類は3seed結果と全案一致。`diff_range`削除とblocks-short-keysはgreedyでも詳細要約を決定論的に生成 | 診断済み。評価条件の変更候補。greedy基準出力は元の詳細基準を満たさず、判定基準の再定義が必要。計時基準の再計測は未実施 |
 
 ### 06 GGUF照合結果の再利用
 
@@ -344,7 +344,7 @@ hist-drop-verificationは、動作の記述をすべて残し、テスト・lint
 
 - 11案（blocks-short-keys、duplicate-caution、blocks-compact-values、caution-system-duplicate、blocks-drop-diff-range、blocks-drop-reasons、schema-no-constraints、hist-first-2-sentences、hist-first-3-sentences、hist-drop-verification、diff-headers-stripped）は3seedすべてで構造品質を維持した。
 - schema-compactは3seedすべてでグルーピングが崩れ（5ファイルが1グループ、validator拒否）、file-metadata-short-keysは3seedすべてでF2/F4のtypeがfeat→fixになった。両者は実質的な内容効果である。
-- 要約は簡潔型でも事実誤りはなかった。表記の揺れとして、hist-first系の「メールID」、ヒフン省略の「MessageID」が見られた。
+- 要約は簡潔型でも明確な事実誤りはなかった。ただしschema-no-constraintsは「テストの修正」と述べ、実際にはテスト追加である点が不正確である。表記の揺れとして、hist-first系の「メールID」、ヒフン省略の「MessageID」が見られた。
 
 seedごとに要約スタイルが変わる例もあった（blocks-short-keysのseed145は「失敗時の確認」を含む詳細要約）。要約スタイルの帰属は引き続き不安定であり、構造品質の判定だけがseed間で不変だった。
 
@@ -364,6 +364,8 @@ seedに依存しない評価条件として、temperature 0（greedy）で基準
 | file-metadata-short-keys | type feat→fix | — |
 
 greedyでの構造品質分類は、3seed結果と13案すべてで一致した。要約スタイルについては、blocks-drop-diff-rangeとblocks-short-keysがgreedyでも詳細要約（テスト追加と失敗時の確認を含む）を決定論的に生成した。この2案の詳細要約維持はサンプリングの幸運ではなく、プロンプト駆動の決定論的な効果である。
+
+ただし、greedyが元の品質基準を満たすわけではない。元の比較基準だった詳細要約（テスト追加と失敗時の確認を含む）をgreedyのbaselineは生成しないため、基準出力との照合を品質条件にするとbaseline自身が不合格になる。greedyで参照事実をすべて含むのはblocks-drop-diff-rangeとblocks-short-keysの2案だけであり、diff-headers-strippedはF3/F5のみテスト追加を含む部分的な達成である。この2案もF2/F4を「テストを更新」と表現しており、実際はテスト追加であるため、語の厳密な一致では基準を満たさない。greedyを評価条件にする場合、品質判定は基準出力との一致ではなく、参照事実の絶対的な有無で行う必要がある。
 
 greedyを評価条件として採用する場合、計時の基準も条件を合わせる必要がある。出力トークン数が143から136へ変わるためdecodeは約0.26秒短くなり、prefillは影響を受けない。計時基準の再計測は未実施である。品質判定基準（構造品質＋事実誤りの有無）の正式な合意は保留したままである。
 
