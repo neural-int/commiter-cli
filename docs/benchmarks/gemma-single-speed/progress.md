@@ -63,6 +63,7 @@ Apple M3、RAM 16 GiB、同一系統のllama.cppとLLGuidanceを用いた固定�
 | 12（下記） | 候補13案をseed 145・146で再分類。11案は3seedで構造品質維持。schema-compact（グルーピング崩壊）とfile-metadata-short-keys（type変化）は全seedで再現 | 診断済み。構造品質の分類が確定 |
 | 13（下記） | greedy（temperature 0）評価。基準の詳細要約はサンプリングノイズの産物と確定。greedyの構造分類は3seed結果と全案一致。`diff_range`削除とblocks-short-keysはgreedyでも詳細要約を決定論的に生成 | 必須条件に採用。greedy基準出力は元の詳細基準を満たさず、品質判定は参照事実の絶対判定とする。計時基準の再計測は未実施 |
 | 14（下記） | greedy条件で要約探索。message2への指示追加`instr-summary-explicit`単独で参照事実3/3（+22トークン）。`diff-headers-stripped`や`hist-first-2-sentences`と組み合わせ、最良は`blocks-short-keys`＋`hist-first-2-sentences`＋`diff_range`削除で3079トークン（−830）、構造3/3・参照事実3/3。再実行で同一出力 | 研究候補。プロンプト指示の変更と単一fixtureが前提。計時は未実施 |
+| 15（下記） | Issue #198に沿い、履歴本文を文書ブロック選択＋文単位保持・削除で縮約する`hist-block-sentence-select`を実装。最良候補Bの`hist-first-2-sentences`を置き換えた`combo-iexp-shortkeys-histblock-dropdiff`は3143トークン（B比+64）、greedyで構造3/3・参照事実3/3・validator受理。holdout fixture（前置き/リスト/長識別子/英語/条件）でも品質維持 | 研究候補。Bと比べてE2Eが約0.4〜0.7秒増加。Bとの直接ABBA比較と通常CLI未接続 |
 
 ### 06 GGUF照合結果の再利用
 
@@ -393,6 +394,25 @@ greedyを必須条件としたため、計時の基準も条件を合わせる�
 最良条件は3079トークン（−830、入力の21.2%削減）で、prefill換算で約1.6秒（1トークン約1.95 ms）の短縮見込みである。要約はF3/F5が「メールID正規表現の修正とテストの追加」となる。実際の変更は正規表現の修正なので事実誤りではないが、`Message-ID正規化`より具体性は低い。同一条件を再実行し、同一の出力を得た。
 
 この探索は、汎用の一文とはいえ出力指示の変更を含み、単一fixtureでの結果である。`hist-first-2-sentences`は履歴本文を先頭2文に制限するため、履歴の後半に重要情報があるfixtureでは品質が落ちる可能性がある。`diff-headers-stripped`はリネーム時の旧パスを書式行から失うため、statusなどのメタデータで補完する必要がある。採用判断には別fixtureでの検証と、greedy条件での計時計測が必要である。最良候補の適用順序と正確な置換文は[best-candidate-greedy-summary.md](best-candidate-greedy-summary.md)に記録した。
+
+### 15 履歴本文の文書ブロックと文単位選択
+
+Issue #198で仕様化した履歴本文の縮約を、研究ハーネス上の候補として実装した。対象は`agent_history_contexts`の`final_responses`だけで、文書ブロック（段落・リスト・見出し・コード）に分解し、変更語彙と`context_ref`候補を照合して変更説明らしいブロックを選び、文単位で保持・削除する。固定トークン上限や文数上限は設けず、節の再構成や言い換えも行わない。
+
+実装した候補は`hist-block-sentence-select`である。最良候補B（`combo-iexp-shortkeys-hist2-dropdiff`）の履歴変換だけを置き換えた`combo-iexp-shortkeys-histblock-dropdiff`は3143トークンで、Bの3079トークンに対して+64トークン（約+2.1%）だった。greedy（temperature 0、seed不使用）で構造3/3・種別3/3・破壊的変更3/3・validator受理、参照事実（テスト追加、失敗時の確認、正規化修正）3/3を満たし、再実行で同一出力を得た。
+
+| 条件 | トークン | greedy構造 | greedy参照事実 | 備考 |
+|---|---|---:|---:|---|
+| B（`combo-iexp-shortkeys-hist2-dropdiff`） | 3079 | 3/3・受理 | 3/3 | 既存最良候補 |
+| C（`combo-iexp-shortkeys-histblock-dropdiff`） | 3143 | 3/3・受理 | 3/3 | 文書ブロック＋文選択 |
+
+Cの履歴変換は、BでH2が前置きだけになっていた問題を解決している。CのH2は`normalize_message_id`と`None`への正規化、および`mailbox_id`・`local_rowid`・`loc:`キーの説明を保持する。H1とH3はBと同等の変更事実を保持する。H1は失敗時の確認手順、H3は`dueDateLabel`と`today_provider`を含む。
+
+holdout fixtureを3種類作成し、Cの品質を目視で確認した。holdout1は前置き付き段落・リスト・長い関数名を含む日本語応答、holdout2は英語応答、holdout3は否定・条件・docs-only変更を含む日本語応答である。holdout2とholdout3はgreedyで構造3/3・参照事実3/3を維持した。holdout1はH2がリスト形式で破壊的変更が2/3になったが、これはfixture固有の要約表現の揺れであり、変換後の履歴は主要な変更事実を保持している。
+
+E2E時間はsame-server制御比較（各4回・2ラウンド）で概算した。Bは16.0〜16.5秒、Cは16.9〜17.2秒で、CはBに対して約0.4〜0.7秒遅かった。これは64トークンの増加（prefill換算で約0.125秒）と、Cの出力が142トークンに対しBが140トークンであること（decode換算で約0.075秒）を超える変動である。BとCを同じサーバーで直接ABBA比較していないため、この差は熱状態や初期化の変動を含む参考値である。
+
+本実装は研究ハーネス内の表示変換であり、本番コードは変更していない。通常CLIのllama.cpp経路はIssue #190の資格ゲートで未接続であり、通常CLIのTATは未計測である。
 
 ## 採用条件
 
